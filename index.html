@@ -30,17 +30,18 @@
   <section id="hud" hidden aria-label="Game status">
     <div class="vitals">
       <span id="hearts" role="img"></span>
-      <div id="lanterns" role="img"></div>
+      <div class="collections"><div id="lanterns" role="img"></div><span id="perchCount" role="img"></span></div>
     </div>
     <div class="quest">
       <b id="place" aria-live="polite"></b>
-      <div id="bossBar" hidden><div></div></div>
+      <div id="bossBar" role="progressbar" aria-label="Guardian health" aria-valuemin="0" hidden><div></div></div>
       <span id="objective"></span>
     </div>
     <div class="keys">
       <span><kbd>WASD</kbd> Move</span>
       <span><kbd>Space</kbd> Strike</span>
       <span><kbd>Shift</kbd> Dash</span>
+      <span id="targetKey" hidden><kbd>Z</kbd> Lock on</span>
       <span><kbd>Esc</kbd> Pause</span>
     </div>
     <div id="touch">
@@ -48,6 +49,10 @@
       <button id="dash" aria-label="Dash">
         <svg viewBox="0 0 32 32"><path d="m5 6 10 10L5 26m12-20 10 10-10 10"/></svg>
         Dash
+      </button>
+      <button id="target" aria-label="Lock on to guardian" aria-pressed="false" hidden>
+        <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="9"/><path d="M16 3v7m0 12v7M3 16h7m12 0h7"/></svg>
+        <span id="targetLabel">Lock on</span>
       </button>
       <button id="attack" aria-label="Strike">
         <svg viewBox="0 0 32 32"><path d="M10 18 23 5l6-2-2 6-13 13M7 15l10 10M4 28l8-8"/></svg>
@@ -72,8 +77,8 @@
       <h2 id="heading"></h2>
       <p id="message"></p>
       <div id="help" hidden>
-        <p>Walk through the three arches in any order. Solve two chambers and defeat each guardian, then return to the southern lantern.</p>
-        <p>Move with the stick, arrow keys or WASD. Hold <strong>Strike</strong> or Space to swing. Use <strong>Dash</strong> or Shift to slip past attacks. Watch for the red ring.</p>
+        <p>Follow the colored trails to the three arches in any order. Discover optional signal perches for hints, solve the chambers, then return to the southern lantern.</p>
+        <p>Move with the stick, arrows or WASD. Press <strong>Lock on</strong> or Z to face the guardian while you circle. Use <strong>Dash</strong> or Shift as the red ring fills, then hold <strong>Strike</strong> or Space when the guardian is exposed.</p>
         <p>Pause with the top button or Escape. Each new room saves on this device when storage is available.</p>
       </div>
       <div class="panel-actions">

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { newGame, step, shrines, beacon, distance, retry, leave, checkpoint } from '../game.mjs'
+import { newGame, step, shrines, beacon, perches, objective, distance, retry, leave, checkpoint } from '../game.mjs'
 
 const idle = {x: 0, z: 0}
 const center = {x: 0, z: 0}
@@ -43,14 +43,14 @@ test('all six chambers, all guardians and the final lantern can be reached in on
     }
     assert.equal(g.stage,3)
     // Close the distance, swing and evade through the guardian just before the blast.
-    for (let frame=0; frame<1200 && g.boss && g.status === 'playing'; frame++) {
+    for (let frame=0; frame<1500 && g.boss && g.status === 'playing'; frame++) {
       const {player:p,boss:b} = g
       const d = distance(p,b)
       const dash = b.mode === 'windup' && b.timer < 0.13
-      const follow = dash || d > 2
+      const follow = d > 2
       step(g, {
         x: follow ? (b.x-p.x)/d : 0, z: follow ? (b.z-p.z)/d : 0,
-        attack:true, dash,
+        attack:true, dash, target:frame === 0,
       })
     }
     assert.equal(g.status,'playing')
@@ -141,4 +141,48 @@ test('the beacon requires all lanterns and a cleared sanctum cannot trap the pla
   assert.equal(g.stage,0)
   tick(g,600,{x:0,z:-1})
   assert.equal(g.player.z,-13)
+})
+
+
+test('lock-on keeps the guardian in front while moving sideways and supports a stationary retreat', () => {
+  const g = newGame({shrine:0, stage:3})
+  const {player:p,boss:b} = g
+  tick(g, 10, {x:1, z:0, target:true})
+  assert.ok(g.lock)
+  assert.ok(p.x > 0.8, 'strafe still moves right')
+  assert.ok(p.ax < 0 && p.az < 0, 'the bird still faces the guardian')
+  tick(g, 2, idle)
+  const z = p.z
+  tick(g, 6, {...idle, dash:true})
+  assert.ok(p.z > z, 'dash without movement retreats when locked on')
+  tick(g, 1, {...idle, target:true})
+  assert.equal(g.lock,false)
+})
+
+test('a targeted counter deals extra damage only after the final wave', () => {
+  const g = newGame({shrine:1, stage:3})
+  const {player:p,boss:b} = g
+  b.z = 3; b.mode = 'rest'; b.timer = 0.7; b.secondWave = true
+  step(g,{...idle, attack:true, target:true})
+  assert.equal(b.hp,b.max-1)
+  p.swing = 0; b.secondWave = false
+  step(g,{...idle, attack:true})
+  assert.equal(b.hp,b.max-3)
+  assert.ok(g.events.includes('counter'))
+  p.swing = 0; b.hp = 1
+  step(g,{...idle, attack:true})
+  assert.equal(b.hp,0)
+  assert.ok(g.delay > 0)
+})
+
+test('discovery perches are optional and survive the original checkpoint round-trip', () => {
+  const g = newGame({cleared:[true,false,false], shrine:-1, stage:0})
+  assert.deepEqual(checkpoint(g), {cleared:[true,false,false], shrine:-1, stage:0})
+  walk(g, perches[0])
+  assert.equal(g.stage,0)
+  assert.equal(g.found[0], true)
+  assert.match(objective(g), /Windbell Overlook/)
+  assert.ok(g.events.includes('discover'))
+  assert.deepEqual(newGame(checkpoint(g)).found,[true,false,false])
+  assert.deepEqual(newGame(checkpoint(g)).cleared,[true,false,false])
 })

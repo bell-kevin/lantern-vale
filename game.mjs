@@ -5,6 +5,11 @@ export const shrines = [
   { x: 9, z: -3, name: 'Ember Peak', boss: 'The Cinder King', color: '#ffad67' },
 ]
 export const beacon = { x: 0, z: 8, name: 'The lantern', color: '#fff1a1' }
+export const perches = [
+  { x: -5.5, z: 0.8, name: 'Windbell Overlook', color: '#ffe694', clue: 'Windbell Overlook • The grove stones answer in number order.' },
+  { x: 0, z: -6.1, name: 'Moonwater Lookout', color: '#a9eaff', clue: 'Moonwater Lookout • A spire stone changes both its neighbors.' },
+  { x: 5.5, z: 0.8, name: 'Emberwatch', color: '#ffae87', clue: 'Emberwatch • Link the peak stones in one quick lap.' },
+]
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 export const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
 const tau = Math.PI * 2
@@ -12,14 +17,17 @@ const tau = Math.PI * 2
 export function newGame(save = {}) {
   const cleared = Array.from({length: 3}, (_, i) => save?.cleared?.[i] === true)
   const inside = [0, 1, 2].includes(save?.shrine) && !cleared[save.shrine]
-  const game = { cleared, time: 0, events: [] }
+  const found = Array.from({length: perches.length}, (_, i) => save?.found?.[i] === true)
+  const game = { cleared, found, time: 0, events: [] }
   const stage = [1, 2, 3].includes(save?.stage) ? save.stage : 1
   enter(game, inside ? save.shrine : -1, inside ? stage : 0)
   return game
 }
 
-export function checkpoint({cleared, shrine, stage}) {
-  return { cleared: [...cleared], shrine, stage }
+export function checkpoint({cleared, shrine, stage, found}) {
+  const save = { cleared: [...cleared], shrine, stage }
+  if (found?.some(Boolean)) save.found = [...found]
+  return save
 }
 
 function flip(tiles, index) {
@@ -45,8 +53,8 @@ function tilesFor(shrine, stage) {
 function enter(g, shrine, stage) {
   const hp = 8 + shrine * 3
   Object.assign(g, {
-    shrine, stage, status: 'playing',
-    player: { x: 0, z: 5, ax: 0, az: -1, hp: 5, moving: false,
+    shrine, stage, status: 'playing', lock: false, lockHeld: false, discovery: null,
+    player: { x: 0, z: 5, ax: 0, az: -1, mx: 0, mz: -1, dx: 0, dz: -1, hp: 5, moving: false,
       dash: 0, cooldown: 0, swing: 0, safe: 0 },
     tiles: tilesFor(shrine, stage), lastTile: -1, clock: 0, delay: 0,
     shots: [], boss: stage === 3 ? { x: 0, z: -3, hp, max: hp, flash: 0,
@@ -65,13 +73,19 @@ export function leave(g) {
 
 export function objective(g) {
   if (g.delay > 0) return g.boss ? 'Lantern recovered!' : 'Passage opened!'
-  if (g.stage === 0) return g.cleared.every(Boolean)
-    ? 'Return to the golden lantern in the south' : 'Walk into a glowing arch'
-  if (g.boss) return [
-    'Strike up close. Dash through the red blast.',
-    'Dodge the second wave. Strike up close.',
-    'Keep moving between strikes to avoid fire.',
-  ][g.shrine]
+  if (g.stage === 0) {
+    if (g.discovery?.until > g.time) return g.discovery.clue
+    if (g.cleared.every(Boolean)) return 'Follow the golden lights south to the home lantern'
+    if (!g.cleared.some(Boolean) && g.time < 20) return 'Follow the green trail west to Whisper Grove'
+    return 'Follow a glowing trail to a sanctum. Find the three signal perches.'
+  }
+  if (g.boss) {
+    if (g.boss.mode === 'windup') return 'Incoming burst! Leave the ring or dash as it fills.'
+    if (g.boss.mode === 'rest') return g.boss.secondWave
+      ? 'A second wave is coming! Circle, then strike.'
+      : 'Guardian exposed • close in for a stronger strike'
+    return g.lock ? 'Locked on • circle around the guardian' : 'Lock on to circle and keep your strikes aimed'
+  }
   if (g.shrine === 0) return 'Step on the stones in number order'
   if (g.shrine === 1) return 'Light all stones. Step to flip one and its neighbors.'
   return g.clock > 0 ? 'Light every stone • ' + g.clock.toFixed(1) + 's' : 'Light every stone before time runs out'
@@ -122,10 +136,12 @@ function volley(g, count, angle, speed) {
 function fight(g, dt, strike) {
   const {boss: b, player: p} = g
   const range = distance(b, p)
-  if (strike && range < 2.95) {
-    b.hp--
+  const facing = range < 0.05 || (p.ax * (b.x - p.x) + p.az * (b.z - p.z)) / range > 0.15
+  if (strike && range < 2.95 && facing) {
+    const exposed = b.mode === 'rest' && !b.secondWave
+    b.hp = Math.max(0, b.hp - (exposed ? 2 : 1))
     b.flash = 0.16
-    g.events.push('hit')
+    g.events.push(exposed ? 'counter' : 'hit')
     if (b.hp === 0) {
       g.delay = 1.25
       g.shots = []
@@ -151,7 +167,7 @@ function fight(g, dt, strike) {
     if (g.shrine === 1) b.secondWave = true
     b.turn++
     b.mode = 'rest'
-    b.timer = 0.95 - g.shrine * 0.12
+    b.timer = 1.16 - g.shrine * 0.13
     g.events.push('blast')
   } else if (b.mode === 'rest' && b.timer <= 0) {
     b.mode = 'hunt'
@@ -196,20 +212,38 @@ export function step(g, input, dt = 1 / 60) {
     return
   }
   for (const key of ['dash', 'cooldown', 'swing', 'safe']) p[key] = Math.max(0, p[key] - dt)
+  if (g.boss && input.target && !g.lockHeld) {
+    g.lock = !g.lock
+    if (g.lock) g.events.push('lock')
+  }
+  g.lockHeld = Boolean(input.target)
   const length = Math.hypot(input.x, input.z)
   p.moving = length > 0.12
-  if (p.moving && !p.dash) {
-    p.ax = input.x / length
-    p.az = input.z / length
+  if (p.moving) {
+    p.mx = input.x / length
+    p.mz = input.z / length
+  }
+  if (g.lock) {
+    const d = distance(p, g.boss)
+    if (d > 0.05) {
+      p.ax = (g.boss.x - p.x) / d
+      p.az = (g.boss.z - p.z) / d
+    }
+  } else if (p.moving && !p.dash) {
+    p.ax = p.mx
+    p.az = p.mz
   }
   if (input.dash && !p.cooldown) {
     p.dash = 0.18
     p.cooldown = 0.95
+    // No directional input while locked makes a deliberate retreat.
+    p.dx = p.moving ? p.mx : g.lock ? -p.ax : p.ax
+    p.dz = p.moving ? p.mz : g.lock ? -p.az : p.az
     g.events.push('dash')
   }
   const speed = p.dash ? 17 : p.moving ? 5.2 * Math.min(1, length) : 0
-  p.x = clamp(p.x + p.ax * speed * dt, g.stage ? -6.8 : -12, g.stage ? 6.8 : 12)
-  p.z = clamp(p.z + p.az * speed * dt, g.stage ? -6.8 : -13, g.stage ? 6.8 : 10)
+  p.x = clamp(p.x + (p.dash ? p.dx : p.mx) * speed * dt, g.stage ? -6.8 : -12, g.stage ? 6.8 : 12)
+  p.z = clamp(p.z + (p.dash ? p.dz : p.mz) * speed * dt, g.stage ? -6.8 : -13, g.stage ? 6.8 : 10)
   const strike = input.attack && !p.swing
   if (strike) {
     p.swing = 0.41
@@ -221,6 +255,12 @@ export function step(g, input, dt = 1 / 60) {
     g.status = 'won'
     g.events.push('win')
   } else {
+    const perch = perches.findIndex((spot, i) => !g.found[i] && distance(spot, p) < 1.1)
+    if (perch >= 0) {
+      g.found[perch] = true
+      g.discovery = { clue: perches[perch].clue, until: g.time + 5.5 }
+      g.events.push('discover')
+    }
     const i = shrines.findIndex((s, index) => !g.cleared[index] && distance(s, p) < 1.55)
     if (i >= 0) enter(g, i, 1)
   }

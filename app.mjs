@@ -58,12 +58,13 @@ function play(notes) {
 const sounds = {
   checkpoint: [440,660,880], chime: [784,988], miss: [220,165], dash: [392],
   slash: [147], hit: [330,494], blast: [90,60], hurt: [138,98],
+  lock: [660], counter: [330,523,784], discover: [523,659,880],
   win: [523,659,784,988,1047,1319],
 }
 
 function events() {
   for (const e of game.events) {
-    if (e === 'checkpoint') {
+    if (e === 'checkpoint' || e === 'discover') {
       save = checkpoint(game)
       write(saveKey, save)
     } else if (e === 'win') {
@@ -86,7 +87,21 @@ function updateHUD() {
   setText('place', title)
   setText('objective', objective(game))
   el('bossBar').hidden = !boss
-  if (boss) el('bossBar').firstElementChild.style.width = (100 * boss.hp / boss.max) + '%'
+  if (boss) {
+    const bar = el('bossBar')
+    bar.firstElementChild.style.width = (100 * boss.hp / boss.max) + '%'
+    bar.dataset.phase = boss.mode
+    bar.setAttribute('aria-valuenow', String(boss.hp))
+    bar.setAttribute('aria-valuemax', String(boss.max))
+  }
+  el('target').hidden = !boss || Boolean(game.delay)
+  el('target').setAttribute('aria-pressed', String(game.lock))
+  setText('targetLabel', game.lock ? 'Locked' : 'Lock on')
+  el('targetKey').hidden = !boss
+  el('perchCount').hidden = Boolean(stage)
+  const visits = game.found.filter(Boolean).length
+  setText('perchCount', '◇ ' + visits + '/3')
+  el('perchCount').setAttribute('aria-label', visits + ' of 3 discovery perches')
   setText('hearts', '♥'.repeat(player.hp) + '♡'.repeat(5-player.hp))
   el('hearts').setAttribute('aria-label', player.hp + ' of 5 hearts')
   if (el('lanterns').dataset.state !== String(cleared)) {
@@ -141,7 +156,7 @@ function dialog(type) {
   const options = {
     pause: ['Paused', stored ? 'Your room was saved on entry.' : 'Storage is unavailable. Keep this tab open.', 'Resume'],
     help: ['How to play', '', 'Back'],
-    lost: ['Out of light', 'The guardian still watches. Dash when the red ring fills.', 'Try again'],
+    lost: ['Out of light', 'Lock on to stay aimed and dash just as the red ring fills. Counter when the guardian glows gold.', 'Try again'],
     won: ['Home at last', 'All three lanterns shine again. The flock returns to Lantern Vale.', 'Play again'],
     confirm: ['Start over?', 'This replaces your current journey and its saved progress.', 'Keep playing'],
   }
@@ -181,6 +196,11 @@ el('sound').onclick = () => {
   play([659,880])
   if (screen === 'play') el('sound').blur()
 }
+el('target').onclick = () => {
+  if (screen !== 'play' || modal || !game.boss) return
+  pending.add('target')
+  el('target').blur()
+}
 el('pause').onclick = () => dialog('pause')
 el('guide').onclick = el('how').onclick = () => dialog('help')
 el('resume').onclick = resume
@@ -197,7 +217,7 @@ menu.oncancel = e => {
   if (modal !== 'lost' && modal !== 'won') resume()
 }
 
-const codes = ['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight']
+const codes = ['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyZ','KeyQ']
 window.addEventListener('keydown', e => {
   if (screen !== 'play' || modal || e.altKey || e.metaKey || e.ctrlKey) return
   if (e.code === 'Escape') {
@@ -210,6 +230,7 @@ window.addEventListener('keydown', e => {
   keys.add(e.code)
   if (e.code === 'Space') pending.add('attack')
   if (e.code.startsWith('Shift')) pending.add('dash')
+  if ((e.code === 'KeyZ' || e.code === 'KeyQ') && !e.repeat) pending.add('target')
 })
 window.addEventListener('keyup', e => keys.delete(e.code))
 function pauseOnExit() {
@@ -255,6 +276,7 @@ function input() {
     x: stick.x + pressed('KeyD','ArrowRight') - pressed('KeyA','ArrowLeft'),
     z: stick.z + pressed('KeyS','ArrowDown') - pressed('KeyW','ArrowUp'),
     attack: pressed('Space') || pending.has('attack') || held.includes('attack'),
+    target: pending.has('target') || pressed('KeyZ','KeyQ'),
     dash: pressed('ShiftLeft','ShiftRight') || pending.has('dash') || held.includes('dash'),
   }
 }

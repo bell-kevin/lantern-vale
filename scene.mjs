@@ -1,9 +1,9 @@
 // Small perspective renderer. The ground, vertical models and sky have separate
 // painters so a transparent shadow can never obscure a character or a rune.
-import { beacon, clamp, shrines } from './game.mjs'
+import { beacon, clamp, perches, shrines } from './game.mjs'
 
 const tau = Math.PI * 2
-const {sin, cos, abs, floor, max, min} = Math
+const {sin, cos, abs, floor, max, min, exp} = Math
 const hash = i => { const n = sin(47.17 * i + 3.71) * 4112; return n - floor(n) }
 const stone = ['#36505b', '#213747', '#59717a', '#7f9490']
 const gold = ['#d78a39', '#93532d', '#ffce68', '#fff2ac']
@@ -21,6 +21,7 @@ export class Scene {
   constructor(canvas) {
     this.ctx = canvas.getContext('2d', {alpha: false})
     this.canvas = canvas
+    this.camera = null
   }
 
   resize(w, h, scale = 1) {
@@ -189,6 +190,23 @@ export class Scene {
       }
       this.ground(land.road, 0, 0, 1.75)
       this.outline('#ffefae', 0, 0, 1.34, 2)
+      if (!this.intro) {
+        const goals = g.cleared.every(Boolean) ? [beacon] : shrines.filter((_, i)=>!g.cleared[i])
+        for (const goal of goals) {
+          // Painted lantern lights guide you from the crossing to each arch.
+          for (let i = 1; i <= 7; i++) {
+            const f = i / 8
+            const x = goal.x * f, z = goal.z * f
+            this.ground(goal.color + '68', x, z, 0.32, 0.24, 7)
+            this.ground(goal.color, x, z, 0.14, 0.11, 6)
+          }
+        }
+        if (!g.cleared.some(Boolean)) {
+          for (let i = 1; i <= 5; i++) {
+            this.ground(shrines[0].color, 0, 5 - i * 0.84, 0.12, 0.09, 6)
+          }
+        }
+      }
       for (const s of [...shrines, beacon]) {
         this.ground(land.edge, s.x, s.z, 2)
         this.ground(land.road, s.x, s.z, 1.8)
@@ -294,7 +312,8 @@ export class Scene {
   guardian(b, t, index) {
     const {x,z} = b
     const h = 0.4 + sin(t * 3) * 0.18
-    const color = b.flash ? '#ffffff' : b.mode === 'windup' ? '#ff6c49' : shrines[index].color
+    const color = b.flash ? '#ffffff' : b.mode === 'windup' ? '#ff6c49' :
+      b.mode === 'rest' && !b.secondWave ? '#fff0ad' : shrines[index].color
     for (const i of [-1,1]) {
       for (let j = 0; j <= index; j++) {
         const y = h+1.6-j*0.39
@@ -310,13 +329,13 @@ export class Scene {
   draw(g, t, intro = false) {
     const {ctx: c, w, h} = this
     const p = g.player, valley = !g.stage
-    const pitch = intro ? 0.28 : valley ? 0.86 : 1.06
+    const pitch = intro ? 0.28 : valley ? 0.68 : 1.06
     this.cosPitch = cos(pitch)
     this.sinPitch = sin(pitch)
     this.focal = h * (intro ? 1 : 1.08)
-    this.cx = intro ? 0 : p.x * (valley ? 1 : 0.59)
-    this.cz = intro ? 5 : valley ? p.z - 0.9 : p.z * 0.56
-    this.dist = intro ? 7 : max(valley ? 14 : 17, min(25, 10.5 * h / w))
+    this.intro = intro
+    this.follow(g, intro, t)
+    this.dist = intro ? 7 : max(valley ? 14 : 17, min(27, 11.2 * h / w))
     this.cy = h * (intro ? 0.742 : valley ? 0.525 : 0.51)
     this.sky(t, valley)
     this.terrain(g)
@@ -364,6 +383,10 @@ export class Scene {
           add(x,-9,()=>this.arch(x,-9,shrines[i+1].color,t,true))
         }
       } else {
+        perches.forEach(({x,z,color},i)=>{
+          const found = g.found?.[i]
+          add(x,z,()=>this.perch(x,z,color,t,found),0.7)
+        })
         const {x,z} = beacon
         add(x,z,()=>{
           this.solid(stone,x,0,z,0.85,0.85,0.72,0.72)
@@ -404,6 +427,7 @@ export class Scene {
         this.outline('#ff744e',b.x,b.z,3.5,3)
         this.outline('#ffdc90',b.x,b.z,3.5*(1-b.timer/0.86),3)
       }
+      if (b.mode === 'rest' && !b.secondWave) this.outline('#fff0ad',b.x,b.z,1.7,2)
       add(b.x,b.z,()=>this.guardian(b,t,g.shrine),1.12)
       for (const s of g.shots) {
         add(s.x,s.z,()=>{
@@ -414,11 +438,11 @@ export class Scene {
       }
     }
     if (p.swing > 0.14) {
-      const a = (0.41-p.swing) * tau / 0.27
-      this.outline('#ffeca0',p.x,p.z,2.66,6,a,3.55)
-      this.outline('#ffffff',p.x,p.z,2.48,2,a+0.55,3.24)
+      const a = Math.atan2(p.ax,p.az) - 1.35 + (0.41-p.swing) * 3
+      this.outline('#ffeca0',p.x,p.z,2.66,6,a,1.8)
+      this.outline('#ffffff',p.x,p.z,2.48,2,a+0.35,1.35)
     }
-    if (p.dash) this.ground('#fffde78c',p.x-p.ax,p.z-p.az,0.7)
+    if (p.dash) this.ground('#fffde78c',p.x-p.dx,p.z-p.dz,0.7)
     this.ground('#182e435e',p.x,p.z,0.76,0.39)
     objects.sort((a,b)=>a.z-b.z)
     for (const obj of objects) {
@@ -438,6 +462,56 @@ export class Scene {
     }
     c.globalAlpha = 1
     if (!intro && valley) this.markers(g)
+    if (g.lock && g.boss && !g.delay) this.reticle(g.boss)
+  }
+
+  follow(g, intro, t) {
+    const {player:p, boss:b} = g
+    if (intro) {
+      this.camera = null
+      this.cx = 0
+      this.cz = 5
+      return
+    }
+    const valley = !g.stage
+    const leadX = valley && p.moving ? p.mx * 0.8 : 0
+    const leadZ = valley && p.moving ? p.mz * 1.15 : 0
+    const x = valley ? p.x + leadX : p.x * 0.54 + (g.lock ? b.x * 0.30 : 0)
+    const z = valley ? p.z - 1.55 + leadZ : p.z * 0.47 + (g.lock ? b.z * 0.24 : 0)
+    // Snap at a new room and when motion is reduced; soften changes within a room.
+    if (!this.camera || this.camera.player !== p || t === 0) {
+      this.camera = {player:p, x, z, time:g.time}
+    } else {
+      const f = 1 - exp(-8 * clamp(g.time - this.camera.time, 0, 0.1))
+      this.camera.x += (x - this.camera.x) * f
+      this.camera.z += (z - this.camera.z) * f
+      this.camera.time = g.time
+    }
+    this.cx = this.camera.x
+    this.cz = this.camera.z
+  }
+
+  perch(x,z,color,t,found) {
+    this.solid(stone,x,0,z,0.7,0.7,0.28,0.73,8)
+    this.solid(dark,x,0.28,z,0.34,0.34,0.9,0.7,5)
+    this.solid(gold,x,1.16,z,0.28,0.28,0.13,1.04,6)
+    if (!found) {
+      this.gem(x,1.67+sin(t*2+x)*0.08,z,color,0.21)
+      this.outline(color+'b0',x,z,0.9,2)
+    } else this.solid(gold,x,1.28,z,0.20,0.20,0.15,0.54,6)
+  }
+
+  reticle(b) {
+    const {ctx:c} = this
+    const [px,py,k] = this.project(b.x,1.32,b.z)
+    const r = clamp(k*0.7,15,35)
+    c.strokeStyle = b.mode === 'windup' ? '#ffd4a0' : '#fff7bc'
+    c.lineWidth = 2.5
+    for (const start of [-2.5, -0.93, 0.64, 2.21]) {
+      c.beginPath()
+      c.arc(px,py,r,start,start+0.64)
+      c.stroke()
+    }
   }
 
   markers(g) {
