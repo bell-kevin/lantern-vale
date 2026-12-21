@@ -14,10 +14,17 @@ third-party assets, or external services. It plays on phones, tablets and comput
 | Move | WASD or arrow keys | Drag the thumbstick |
 | Strike | Hold Space | Hold Strike |
 | Dash | Shift | Dash |
+| Toggle guardian targeting | Z (or Q) | Lock on |
 | Pause or resume | Esc | Pause or Resume |
 
-Step on a stone to activate it, then step off before trying it again. Use Dash
-as a guardian's red warning circle expands.
+Follow the glowing trails from the valley crossing to each sanctum. The three
+optional signal perches light up as you visit them and offer a hint for a nearby
+sanctum. Step on a puzzle stone to activate it, then step off before trying it again.
+
+Lock on during a guardian fight to keep facing the target while moving sideways.
+Dash in the direction you are moving; with lock-on and no movement it steps you
+back instead. Dash just as the warning ring fills. Face the guardian and strike
+within reach. When it glows gold after its attack, a counter deals extra damage.
 
 | Sanctum | Trial | Guardian |
 | --- | --- | --- |
@@ -25,7 +32,7 @@ as a guardian's red warning circle expands.
 | Tidal Spire, north | Each step flips a stone and its neighbors. Light the whole ring. | The Hollow Tide sends a second wave after each attack. |
 | Ember Peak, east | Light every stone before time runs out. | The Cinder King aims fire at your last position. |
 
-The game saves on room entry when browser storage is available. Leaving a
+The game saves on room entry and when a signal perch is found, if browser storage is available. Leaving a
 sanctum resets its unfinished rooms and preserves recovered lanterns. This
 standalone edition keeps the original Lantern Vale save and sound settings
 from Wrenlight when both are played in the same browser on the same origin
